@@ -4,7 +4,7 @@ using Documenter
 makedocs(;
     modules=[BudgetConstraints],
     authors="Graham Stark",
-    repo="https://github.com/grahamstark/BudgetConstraints.jl/blob/{commit}{path}#L{line}",
+    repo=Remotes.GitHub("grahamstark", "BudgetConstraints.jl"),
     sitename="BudgetConstraints.jl",
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", "false") == "true",
@@ -21,4 +21,5 @@ makedocs(;
 
 deploydocs(;
     repo="github.com/grahamstark/BudgetConstraints.jl",
+    devbranch="master",
 )
