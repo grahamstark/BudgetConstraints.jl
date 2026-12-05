@@ -115,7 +115,15 @@ get_x_from_y( bc, 300.0 ) # gross income needed for a net income of 300
 
 ### Plotting
 
-With Plots.jl, a budget constraint can be plotted directly:
+Budget constraints can be plotted directly with either Plots.jl or Makie. Support for each
+is a
+[package extension](https://pkgdocs.julialang.org/v1/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)),
+loaded only when you load that plotting package yourself. BudgetConstraints does not depend
+on either, and loading it without them costs nothing extra.
+
+Because jumps are shown as two points with the same `x`, both draw them as vertical lines.
+
+#### Plots.jl
 
 ```julia
 using Plots
@@ -127,16 +135,29 @@ Any of these can be overridden in the usual way, e.g. `plot( bc; xguide="Hours" 
 `plot!( bc2 )` adds a second budget constraint to the same graph.
 
 This works through a *plot recipe*: a short definition, using the lightweight RecipesBase.jl
-package, that tells Plots how to draw a vector of `Point2D`s. The recipe is a
-[package extension](https://pkgdocs.julialang.org/v1/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)),
-loaded only when Plots (and so RecipesBase) is loaded. BudgetConstraints does not depend on
-Plots or RecipesBase, and loading it without them costs nothing extra.
+package, that tells Plots how to draw a vector of `Point2D`s.
 
-For other plotting packages, [`pointstoarray`](@ref) converts the points to an n×2 matrix,
-with gross income in the first column and net income in the second.
+#### Makie
 
-Because jumps are shown as two points with the same `x`, an ordinary line plot draws them
-as vertical lines.
+With CairoMakie, GLMakie or WGLMakie loaded:
+
+```julia
+using CairoMakie
+lines( bc )
+```
+
+`plot( bc )` also draws lines, and any other point-based plot works too, e.g. `scatter( bc )`
+to show just the points, or `lines!( ax, bc2 )` to add a second budget constraint to an
+existing axis. Makie doesn't label the axes by default; set the labels through the axis:
+
+```julia
+lines( bc; axis=(xlabel="Gross income", ylabel="Net income") )
+```
+
+#### Other plotting packages
+
+[`pointstoarray`](@ref) converts the points to an n×2 matrix, with gross income in the
+first column and net income in the second.
 
 ## Hours on the x-axis
 
