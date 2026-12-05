@@ -116,12 +116,11 @@ end
     @test isapprox( l1, l2; atol=0.1 )
     @test !isapprox( l1, l2; atol=0.01 )
 
-    # censor: 2nd point is slightly off the 45 degree line, so the lines either
-    # side of it differ by 0.004 in slope and 0.04 in intercept.
-    # (4 points, not 3, since censor's loop currently skips the last interior point.)
+    # censor: 2nd point is 0.02 above the 45 degree line, so it is only
+    # dropped with a looser tolerance; the 3rd point then goes too.
     ps = Set([Point2D(0.0,0.0), Point2D(10.0,10.02), Point2D(20.0,20.0), Point2D(30.0,30.0)])
     @test size( censor( ps, false ))[1] == 4
-    @test size( censor( ps, false, 0.1 ))[1] == 3
+    @test size( censor( ps, false, 0.1 ))[1] == 2
 
     # makebc: default settings should match passing the default tolerances explicitly
     data = Dict( :person=>Person(), :params=>MiniParams() )
@@ -136,4 +135,79 @@ end
     @test size( bcloose )[1] <= size( bcdef )[1]
     bcloose = makebc( data, test_getnet, BCSettings( tolerance=0.01 ))
     @test size( bcloose )[1] <= size( bcdef )[1]
+end
+
+# two toy systems also used in the documentation
+function getnet_simple( data :: Dict, gross :: Real ) :: Real
+    p = data[:params]
+    tax = max( 0.0, gross - p.allowance ) * p.rate
+    benefit = max( 0.0, p.benefit - p.taper * gross )
+    return gross - tax + benefit
+end
+
+function getnet_hours( data :: Dict, hours :: Real ) :: Real
+    p = data[:params]
+    gross = hours * data[:wage]
+    tax = max( 0.0, gross - p.allowance ) * p.rate
+    credit = hours >= p.min_hours ? p.credit : 0.0
+    return gross - tax + credit
+end
+
+@testset "censor removes redundant points" begin
+    # 3 collinear points: the middle one goes (the old loop never checked it)
+    ps = Set([Point2D(0.0,0.0), Point2D(10.0,5.0), Point2D(20.0,10.0)])
+    @test censor( ps ) == [Point2D(0.0,0.0), Point2D(20.0,10.0)]
+
+    # a genuine kink is kept
+    ps = Set([Point2D(0.0,0.0), Point2D(10.0,10.0), Point2D(20.0,15.0)])
+    @test length( censor( ps )) == 3
+
+    # a jump (two points with the same x) is kept
+    ps = Set([Point2D(0.0,0.0), Point2D(10.0,10.0), Point2D(10.0,20.0), Point2D(20.0,30.0)])
+    @test censor( ps ) == [Point2D(0.0,0.0), Point2D(10.0,10.0), Point2D(10.0,20.0), Point2D(20.0,30.0)]
+
+    # near-duplicate points either side of a kink are merged
+    ps = Set([Point2D(0.0,0.0), Point2D(9.99999999,9.99999999), Point2D(10.00009999,10.00004999),
+              Point2D(15.00000001,12.500000005), Point2D(15.00000003,12.500000015), Point2D(20.0,15.0)])
+    @test censor( ps ) == [Point2D(0.0,0.0), Point2D(10.0,10.0), Point2D(20.0,15.0)]
+
+    # small inputs
+    @test censor( BudgetConstraints.PointsSet() ) == Point2D[]
+    @test censor( Set([Point2D(1.234,5.678)]) ) == [Point2D(1.23,5.68)]
+end
+
+@testset "documentation examples" begin
+    data = Dict( :params => (allowance=100.0, rate=0.2, benefit=80.0, taper=0.5) )
+    bc = makebc( data, getnet_simple, BCSettings( maxgross=500.0 ))
+    @test bc == [Point2D(0.0,80.0), Point2D(100.0,130.0), Point2D(160.0,148.0), Point2D(500.0,420.0)]
+    @test get_x_from_y( bc, 300.0 ) ≈ 350.0
+
+    data = Dict( :wage => 10.0,
+        :params => (allowance=100.0, rate=0.2, min_hours=16.0, credit=50.0) )
+    bc = makebc( data, getnet_hours, BCSettings( maxgross=60.0 ))
+    @test bc == [Point2D(0.0,0.0), Point2D(10.0,100.0), Point2D(16.0,148.0),
+                 Point2D(16.0,198.0), Point2D(60.0,550.0)]
+end
+
+@testset "plot recipe" begin
+    # without RecipesBase loaded the extension isn't present; loading it
+    # (as Plots.jl does) activates the recipe.
+    @eval using RecipesBase
+    @test Base.get_extension( BudgetConstraints, :BudgetConstraintsRecipesBaseExt ) !== nothing
+    bc = [Point2D(0.0,80.0), Point2D(100.0,130.0), Point2D(160.0,148.0), Point2D(500.0,420.0)]
+    rd = RecipesBase.apply_recipe( Dict{Symbol,Any}(), bc )
+    @test length( rd ) == 1
+    @test rd[1].args == ([0.0,100.0,160.0,500.0], [80.0,130.0,148.0,420.0])
+    @test rd[1].plotattributes[:xguide] == "Gross income"
+    @test rd[1].plotattributes[:yguide] == "Net income"
+    # user settings override the defaults
+    rd = RecipesBase.apply_recipe( Dict{Symbol,Any}( :xguide=>"Hours" ), bc )
+    @test rd[1].plotattributes[:xguide] == "Hours"
+end
+
+# Makie extension tests: only if Makie is available (it isn't a test dependency).
+if Base.find_package( "Makie" ) !== nothing
+    include( "makie_tests.jl" )
+else
+    @info "Makie not available: skipping Makie extension tests (see test/makie_tests.jl)"
 end

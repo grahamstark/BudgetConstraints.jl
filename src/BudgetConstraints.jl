@@ -55,9 +55,10 @@ settings for the calclation. Calculate over
 
 * `increment`: the step either side of each end of an interval used to estimate the slope there;
 * `tolerance`: stop subdividing once an interval of gross income is narrower than this;
-* `line_tolerance`: two lines are treated as the same if their intercepts and slopes
-  are both within this of each other. Used both when deciding if an interval is linear,
-  and when merging adjacent segments in `censor`.
+* `line_tolerance`: when deciding if an interval is linear, two lines are treated as the
+  same if their intercepts and slopes are both within this of each other. In `censor`, a
+  point is dropped if it lies within this distance (in net income) of the straight line
+  between its neighbours.
 """
 @with_kw struct BCSettings
     mingross :: Float64 = 0.0
@@ -187,6 +188,9 @@ function Base.isapprox(left :: Line2D, right::Line2D; atol :: Real = LINE_TOLERA
    return (abs(left.a-right.a) <= atol) && (abs(left.b-right.b) <= atol)
 end
 
+function Base.isapprox(left :: Point2D, right::Point2D; atol :: Real = LINE_TOLERANCE )::Bool
+    return (abs(left.x-right.x) <= atol) && (abs(left.y-right.y) <= atol)
+end
 
 function roundpoints!( bc :: BudgetConstraint )
     nbc = size( bc )[1]
@@ -209,38 +213,37 @@ function toarray( ps :: PointsSet ) :: BudgetConstraint
 end
 
 """
-Attempt to remove near duplicate points and ensure all points ordered in ascending gross income.
-Adjacent segments are merged if their lines are equal to within `line_tolerance`.
+True if `p2` is within `tol` (measured vertically, so in net-income units) of the
+straight line from `p1` to `p3`. Always false if `p1` and `p3` have the same `x`
+(a vertical segment), so the two points that make up a jump are never removed.
+"""
+function onsegment( p1 :: Point2D, p2 :: Point2D, p3 :: Point2D, tol :: Real ) :: Bool
+    p3.x == p1.x && return false
+    yhat = p1.y + (p3.y - p1.y) * (p2.x - p1.x) / (p3.x - p1.x)
+    return abs( p2.y - yhat ) <= tol
+end
+
+"""
+Remove redundant points and return the rest ordered in ascending gross income.
+A point is removed if it lies within `line_tolerance` (vertically) of the straight
+line between its neighbours. This removes both points on a straight stretch and
+near-duplicate points that the recursion leaves either side of a kink.
+If `round` is true, the remaining points are rounded to 2 decimal places.
 """
 function censor( ps :: PointsSet, round :: Bool=true, line_tolerance :: Real=LINE_TOLERANCE ) :: BudgetConstraint
     bc = toarray( ps )
-    sort!( bc )
-    nbc = size( bc )[1]
-    if( nbc < 3 )
-        return bc
-    end
-    first = bc[1]
-    last = bc[nbc]
     i = 2
-    while i < (nbc - 1)
-        p1 = bc[i-1]
-        p2 = bc[i]
-        p3 = bc[i+1]
-        l1 = makeline( p1, p2 )
-        l2 = makeline( p2, p3 )
-        if isapprox( l1, l2; atol=line_tolerance )
+    while i <= length( bc ) - 1
+        if onsegment( bc[i-1], bc[i], bc[i+1], line_tolerance )
             deleteat!( bc, i )
-            nbc = size( bc )[1]
         else
             i += 1
         end
-    end # while
-    i = 1
+    end
     if round
         roundpoints!( bc )
     end
-    bc = BudgetConstraint( toarray( PointsSet( bc )))
-    return bc
+    return toarray( PointsSet( bc ))
 end
 
 
