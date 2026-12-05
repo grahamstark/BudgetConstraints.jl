@@ -1,4 +1,3 @@
-using Parameters
 #
 # A toy tax-benefit system with outlines of the components
 # a real model would need: models of people (and households)
@@ -19,7 +18,7 @@ const DEFAULT_AGE = 50
 A very simple model of a person with age, hours, income.
 
 """
-@with_kw mutable struct Person
+Base.@kwdef mutable struct Person
    pid::BigInt = 1
    wage::Number = DEFAULT_WAGE
    hours::Number = DEFAULT_HOURS
@@ -38,7 +37,7 @@ Struct with tax rates and bands, and the levels and withdrawal rates
 for our benefits.
 
 """
-@with_kw mutable struct MiniParams
+Base.@kwdef mutable struct MiniParams
    it_allow = weeklyise(12_500.0)
    it_rate = [0.20, 0.4]
    it_band = [weeklyise(50_000), 9999999999999999999.99]

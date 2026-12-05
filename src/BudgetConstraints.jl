@@ -1,6 +1,5 @@
 module BudgetConstraints
 
-using Parameters
 
 export BCSettings, BudgetConstraint, annotate_bc, pointstoarray
 export makebc,Point2D, censor, pointstoarray, DEFAULT_SETTINGS
@@ -60,7 +59,7 @@ settings for the calclation. Calculate over
   point is dropped if it lies within this distance (in net income) of the straight line
   between its neighbours.
 """
-@with_kw struct BCSettings
+Base.@kwdef struct BCSettings
     mingross :: Float64 = 0.0
     maxgross :: Float64 = MAX_INCOME
     increment :: Float64 = INCREMENT
