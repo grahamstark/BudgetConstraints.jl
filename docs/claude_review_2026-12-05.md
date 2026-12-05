@@ -1,6 +1,9 @@
 # Code review and discussion with Claude (2026-12-05)
 
 Transcript of a conversation with Claude (Opus 5.5, via Claude Code) about this package.
+The first part (the review, prior art, efficiency and higher dimensions) is given in full. The
+rest of the session, where the changes were made, is summarised more briefly; commit ids are
+given so the details can be found in the git history.
 Literature references were first given from memory in the conversation. Full bibliographic details,
 checked against publisher and indexing records, were added afterwards in the [References](#references) section at the end.
 
@@ -80,6 +83,279 @@ Two practical alternatives:
 ## User
 
 > thank you. In the 1st instance I'd like you just to write this transcript into docs/ in markdown. I'll try the set of immediate fixes myself.
+
+## Claude
+
+I've written the conversation up as markdown in `docs/claude_review_2026-12-05.md` (this file).
+
+---
+
+## User
+
+> could you please add (if you can) exact references for the things you cite in 'prior art'?
+
+## Claude
+
+I checked each reference against publisher, DOI and catalogue records, and added author–year
+citations in the prior-art section plus a full [References](#references) section at the end.
+Points flagged as uncertain: that Cohon, Church & Sheer (1979) is the original NISE paper; the
+co-authors listed for Hausman (1981); the page range of Hausman's 1985 Handbook chapter; and
+which working-paper number was right for the Duncan and Stark paper.
+
+---
+
+## User
+
+> commit the docs file
+
+## Claude
+
+Committed as `f88dbd8`.
+
+---
+
+## User
+
+> how would you suggest fixing the error 4) above?
+
+## Claude
+
+`≈` is just another name for `Base.isapprox`, so define the line comparison as an `isapprox`
+method with an `atol` keyword, pass `settings.tolerance` to it from `generate!`, and give
+`censor` a tolerance argument that `makebc` fills in. Two further suggestions:
+
+1. `settings.tolerance` does two jobs: it is the smallest interval of gross income that is
+   subdivided, and the tolerance for comparing lines. These are different quantities, so they
+   could be separate settings.
+2. Comparing intercepts with an absolute tolerance is sensitive to the slope: a tiny slope
+   difference on a segment far from x = 0 gives a large intercept difference. Checking whether a
+   point lies on a line, with an error measured in net income, is more robust.
+
+---
+
+## User
+
+> would you mind making those changes yourself?
+
+## Claude
+
+Done: `Base.isapprox(::Line2D, ::Line2D; atol)`, used with `settings.tolerance` in `generate!`
+and `censor`, plus a test. The budget constraints for the test system were unchanged. Writing
+the test showed that with three points `censor`'s loop never runs (issue 2), so the test used
+four points.
+
+---
+
+## User
+
+> I think the two tolers is a good idea and we can deal with the breaking change with a version bump
+
+## Claude
+
+Added a `line_tolerance` field to `BCSettings` (with constant `LINE_TOLERANCE`), used for all
+line comparisons; `tolerance` now only controls the minimum interval width. Bumped the version
+to 2.0.0. Only code using the positional `BCSettings(...)` constructor breaks; keyword
+construction is unaffected. Committed as `5a034d1` (along with the user's own fixes to
+`get_x_from_y`, the `Point2D` `≈` method and the `censor` guard).
+
+---
+
+## User
+
+> One last thing: my documentation is pretty non-existent. Could you do a draft of something that fills it out a little, please? I'll review it.
+
+## Claude
+
+Drafted four pages in `docs/src/`: a home page with a quick start, a guide (writing `getnet`,
+settings, reading the output, plotting, hours on the x-axis), a page on how the algorithm works,
+and an API reference. Examples run at build time.
+
+Running the examples showed redundant points in the output: near-duplicate pairs of points
+either side of each kink weren't merged, because the slope between two almost identical points
+is mostly floating-point noise; and the last interior point was never checked (issue 2). Also,
+`annotate_bc` gives meaningless values for vertical segments (jumps), and its `marginalrate` is
+only a tax rate when x is gross income.
+
+---
+
+## User
+
+> I've added a check on points as well as lines to censor
+
+## Claude
+
+The new check compared the points either side of each point, `p(i-1)` and `p(i+1)`, but the
+near-duplicates are neighbouring pairs, so it never fired. Tried two alternatives on a copy:
+
+- **A:** compare neighbouring points instead;
+- **B:** drop a point if it lies within the tolerance, measured vertically, of the straight line
+  between its neighbours.
+
+Both gave correct results on all the examples; B was recommended because its tolerance is in
+net-income units and a single test handles both near-duplicates and collinear points, while
+jumps are never removed.
+
+---
+
+## User
+
+> B sounds right. You make an interesting point in the docs about standard line and point definitions. Could you recommend one?
+
+## Claude
+
+Recommended keeping the package's own `Point2D` and `Line2D`. The candidates (GeometryBasics.jl,
+StaticArrays.jl, Meshes.jl) define lines by two points, whereas the algorithm needs intercept and
+slope; defining `isless` and `isapprox` on another package's point type would be type piracy;
+and they would add dependencies for little gain. For interoperability, a plot recipe is a better
+route.
+
+---
+
+## User
+
+> yes please, put B in with the tests and docs
+
+> I like the recepies idea, though I've never really understood what it's about.
+
+## Claude
+
+Put B into `censor` (new `onsegment` helper), fixed the loop bound, made rounding apply to small
+inputs, and added tests, including pinning down the documentation examples. The docs examples
+now show only the real kinks.
+
+**What a plot recipe is:** RecipesBase.jl is a tiny companion package to Plots.jl. With it, a
+package can say how to draw one of its own types without depending on Plots. Once defined,
+`plot(bc)` works for anyone who has loaded Plots:
+
+```julia
+@recipe function f(bc::AbstractVector{Point2D})
+    xguide --> "Gross income"
+    yguide --> "Net income"
+    legend --> false
+    ([p.x for p in bc], [p.y for p in bc])
+end
+```
+
+`-->` sets a default that the user can still override.
+
+---
+
+## User
+
+> thank you. I'd like you to add recipie. Would the Makie thing add a Makie dependency to the Scottish model? Want to avoid that - takes long enough to load as it is.
+
+## Claude
+
+No: a package extension (Julia 1.9+) only loads when the user loads Makie themselves. The Plots
+recipe was set up the same way, as an extension on RecipesBase, so plain
+`using BudgetConstraints` loads nothing extra. The `julia` compat was raised to 1.9.
+
+---
+
+## User
+
+> in which case please add the Makie one as well.
+
+> and commit everything, please.
+
+## Claude
+
+Added a Makie extension (`convert_arguments` for point-based plots, and `plottype` so
+`plot(bc)` draws lines). Makie isn't a test dependency, since it is slow to install and
+precompile; its tests are in `test/makie_tests.jl` and run only when Makie is available.
+Committed everything as `a414eda`.
+
+---
+
+## User
+
+> I'm making a little test package at ../bcgraphics
+
+> loading ../BudgetConstraints after Makie causes a downgrade in OrderedCollections: ⌅ [bac558e1] ↓ OrderedCollections v2.0.3 ⇒ v1.8.2 [loaded: v2.0.3]
+> can you suggest why?
+
+## Claude
+
+The cause was Parameters.jl, not Makie: its `Project.toml` has `OrderedCollections = "1"`, and
+it hasn't had a release in years. BudgetConstraints only used it for `@with_kw` on
+`BCSettings`, which Julia's built-in `Base.@kwdef` replaces.
+
+---
+
+## User
+
+> scotben uses parameters heavily atm, but we might as well change it here.
+
+## Claude
+
+Replaced `@with_kw` with `Base.@kwdef` in the package and the test system, and removed
+Parameters from `Project.toml`. The package now has no hard dependencies.
+
+---
+
+## User
+
+> Sorry: I had BudgetConstraints.jl in the wrong directory: you've moved up one level!
+
+## Claude
+
+Everything moved with it. But `bcgraphics` had added BudgetConstraints as a git dependency
+(`rev = "master"`), so it only sees committed changes; `Pkg.develop(path=...)` makes it track
+the working directory instead.
+
+---
+
+## User
+
+> makie works perfectly
+
+> as does plots. Thank you
+
+## Claude
+
+Committed the Parameters removal (`d3958df`) and a Makie section in the guide (`26bad4b`).
+
+---
+
+## User
+
+> W00/11 is right. The numbering system changed after I left IFS.
+
+## Claude
+
+Corrected the README citation to W00/11 and fixed its link (`4b042f5`).
+
+---
+
+## User
+
+> push them please
+
+## Claude
+
+Pushed six commits to `origin/master`.
+
+---
+
+## User
+
+> add a GitHub Actions workflow for the docs
+
+## Claude
+
+Added `.github/workflows/Documentation.yml`. It builds on pushes to `master`, on tags and on
+pull requests, and deploys to the existing `gh-pages` branch using `GITHUB_TOKEN`. `docs/make.jl`
+now uses `Remotes.GitHub` for source links and sets `devbranch="master"`.
+
+---
+
+## User
+
+> also could you put this transcript in docs/ as a markdown file? It's a very good record I think.
+
+## Claude
+
+Added the rest of the session to this file.
 
 ---
 
