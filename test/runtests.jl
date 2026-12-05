@@ -205,6 +205,26 @@ end
     @test rd[1].plotattributes[:xguide] == "Hours"
 end
 
+@testset "getnet call counts" begin
+    # values are passed down the recursion, not recalculated; these were
+    # 56 and 160 calls before that was added (version 2.0.1), with identical results.
+    ncalls = Ref(0)
+    counted_simple( data, gross ) = ( ncalls[] += 1; getnet_simple( data, gross ))
+    counted_hours( data, hours ) = ( ncalls[] += 1; getnet_hours( data, hours ))
+
+    data = Dict( :params => (allowance=100.0, rate=0.2, benefit=80.0, taper=0.5) )
+    bc = makebc( data, counted_simple, BCSettings( maxgross=500.0 ))
+    @test bc == [Point2D(0.0,80.0), Point2D(100.0,130.0), Point2D(160.0,148.0), Point2D(500.0,420.0)]
+    @test ncalls[] <= 25
+
+    ncalls[] = 0
+    data = Dict( :wage => 10.0,
+        :params => (allowance=100.0, rate=0.2, min_hours=16.0, credit=50.0) )
+    bc = makebc( data, counted_hours, BCSettings( maxgross=60.0 ))
+    @test length( bc ) == 5
+    @test ncalls[] <= 63
+end
+
 # Makie extension tests: only if Makie is available (it isn't a test dependency).
 if Base.find_package( "Makie" ) !== nothing
     include( "makie_tests.jl" )

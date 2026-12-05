@@ -246,34 +246,33 @@ function censor( ps :: PointsSet, round :: Bool=true, line_tolerance :: Real=LIN
 end
 
 
-function generate!(
+"""
+The recursive step. `p1` and `p4` are the points at the start and end of the interval,
+and `p2` and `p3` the points `increment` inside each end, used to estimate the slope
+there. All four are already known, so this evaluates `getnet` only at a new split
+point and `increment` either side of it, and only for the halves that will actually
+be explored (an interval narrower than `tolerance` is not).
+"""
+function generate_known!(
     bc       :: PointsSet,
     data     :: Dict,
     getnet   :: Function,
     depth    :: Integer,
-    startpos :: Float64,
-    endpos   :: Float64,
+    p1       :: Point2D,
+    p2       :: Point2D,
+    p3       :: Point2D,
+    p4       :: Point2D,
     settings :: BCSettings ) :: Integer
-    diff = abs( startpos - endpos )
-    tolerance = settings.tolerance
-    if( diff < settings.tolerance )
-        return depth
-    end
+    startpos = p1.x
+    endpos = p4.x
     if depth > settings.maxdepth
         throw( "max depth exceeded $depth"  )
     end
-    p1 = Point2D( startpos, getnet( data, startpos) )
-    p2 = Point2D( startpos+settings.increment, getnet(data, startpos+settings.increment))
-    p4 = Point2D( endpos, getnet(data, endpos) )
-
-    p3 = Point2D( endpos-settings.increment, getnet(data, endpos-settings.increment) )
-
     line1 = makeline( p1, p2 )
     line2 = makeline( p3, p4 )
 
     if isapprox( line1, line2; atol=settings.line_tolerance )
         push!( bc, p1 )
-        lbc = length(bc)
         push!( bc, p4 )
         return depth
     end
@@ -284,15 +283,49 @@ function generate!(
         anchor = p5.x
     end
     depth += 1
+    explore_left = abs( startpos - anchor ) >= settings.tolerance
+    explore_right = abs( anchor - endpos ) >= settings.tolerance
+    if explore_left || explore_right
+        pa = Point2D( anchor, getnet( data, anchor ))
+    end
     #
-    # expore to the left
+    # explore to the left
     #
-    depth = generate!( bc, data, getnet, depth, startpos, anchor, settings )
+    if explore_left
+        pa_left = Point2D( anchor-settings.increment, getnet( data, anchor-settings.increment ))
+        depth = generate_known!( bc, data, getnet, depth, p1, p2, pa_left, pa, settings )
+    end
     #
     # then the right
     #
-    depth = generate!( bc, data, getnet, depth, anchor, endpos, settings )
+    if explore_right
+        pa_right = Point2D( anchor+settings.increment, getnet( data, anchor+settings.increment ))
+        depth = generate_known!( bc, data, getnet, depth, pa, pa_right, p3, p4, settings )
+    end
     return depth - 1
+end
+
+"""
+Generate the raw points of a budget constraint between `startpos` and `endpos`,
+adding them to `bc`. Evaluates the 4 points at and just inside each end, then
+hands over to `generate_known!`.
+"""
+function generate!(
+    bc       :: PointsSet,
+    data     :: Dict,
+    getnet   :: Function,
+    depth    :: Integer,
+    startpos :: Float64,
+    endpos   :: Float64,
+    settings :: BCSettings ) :: Integer
+    if abs( startpos - endpos ) < settings.tolerance
+        return depth
+    end
+    p1 = Point2D( startpos, getnet( data, startpos ))
+    p2 = Point2D( startpos+settings.increment, getnet( data, startpos+settings.increment ))
+    p3 = Point2D( endpos-settings.increment, getnet( data, endpos-settings.increment ))
+    p4 = Point2D( endpos, getnet( data, endpos ))
+    return generate_known!( bc, data, getnet, depth, p1, p2, p3, p4, settings )
 end
 
 """

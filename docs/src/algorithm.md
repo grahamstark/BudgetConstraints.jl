@@ -43,8 +43,12 @@ are optionally rounded to 2 decimal places.
   recursion stops after a fixed number of evaluations.
 * A jump is located by repeated splitting, which takes about `log2(range / tolerance)`
   steps. With the defaults this is roughly 24.
-* Each call to the recursive step evaluates `getnet` 4 times. Typically the total is a few
-  dozen to a few hundred evaluations, compared with thousands for a fine grid.
+* Values already calculated are passed down the recursion rather than recalculated. The
+  first interval needs 4 evaluations; after that, each split needs at most 3 (at the split
+  point and `increment` either side of it), and fewer if one half is already narrower than
+  `tolerance`. Typically the total is a few dozen to a hundred or so evaluations, compared with
+  thousands for a fine grid. In the package's own test system, a budget constraint with 8
+  points and a jump took 100 evaluations (256 before version 2.0.1, which added this).
 
 ## Limitations
 

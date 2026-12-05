@@ -1,7 +1,7 @@
 name = "BudgetConstraints"
 uuid = "51aacf4b-43e8-45f9-b960-ce5126c2a956"
 authors = ["Graham Stark"]
-version = "2.0.0"
+version = "2.0.1"
 
 [weakdeps]
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
