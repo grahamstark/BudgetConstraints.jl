@@ -25,6 +25,8 @@ Define a function that returns the net income for some gross value - this could 
 
 The routine is controlled by a `BCSettings` struct; there is a `DEFAULT_SETTINGS` constant version of this which I suggest you don't change, apart from perhaps the upper and lower x-bounds of the graph.
 
+As of version 2.0, `BCSettings` has two tolerances: `tolerance`, the narrowest interval of gross income that will be subdivided, and `line_tolerance`, how close two lines' intercepts and slopes must be for them to count as the same line. Previously the line comparison always used a fixed global tolerance. Code that builds `BCSettings` with keywords (e.g. `BCSettings( maxgross=1000.0 )`) is unaffected; code that uses the positional constructor needs the extra `line_tolerance` argument after `tolerance`.
+
 ```@index
 ```
 
@@ -37,6 +39,5 @@ Modules = [BudgetConstraints]
 
 ## Problems/TODO
 
-* the tolerance isn't used consistently (see `nearlysameline`);
 * I may be misunderstanding abstract types in the declarations;
 * possibly use some definition of point, line, etc. from some standard package.

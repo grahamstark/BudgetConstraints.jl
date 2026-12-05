@@ -41,6 +41,7 @@ const PointsSet = Set{Point2D}
 
 const VERTICAL   = 9_999_999_999.9999;
 const TOLERANCE  = 0.0001;
+const LINE_TOLERANCE = 0.0001;
 const INCREMENT  = 0.0001;
 const MAX_DEPTH  = 500;
 const MAX_INCOME = 2_000.0;
@@ -51,12 +52,19 @@ const ROUND_OUTPUT = false;
 """
 settings for the calclation. Calculate over
 `mingross` to `maxgross`.
+
+* `increment`: the step either side of each end of an interval used to estimate the slope there;
+* `tolerance`: stop subdividing once an interval of gross income is narrower than this;
+* `line_tolerance`: two lines are treated as the same if their intercepts and slopes
+  are both within this of each other. Used both when deciding if an interval is linear,
+  and when merging adjacent segments in `censor`.
 """
 @with_kw struct BCSettings
     mingross :: Float64 = 0.0
     maxgross :: Float64 = MAX_INCOME
     increment :: Float64 = INCREMENT
     tolerance :: Float64 = TOLERANCE
+    line_tolerance :: Float64 = LINE_TOLERANCE
     round_output :: Bool = true
     maxdepth :: Integer  = MAX_DEPTH
 end
@@ -64,7 +72,7 @@ end
 """
 The tolerances here generally work quite well.
 """
-const DEFAULT_SETTINGS = BCSettings( MIN_INCOME, MAX_INCOME, INCREMENT, TOLERANCE, true, MAX_DEPTH )
+const DEFAULT_SETTINGS = BCSettings( MIN_INCOME, MAX_INCOME, INCREMENT, TOLERANCE, LINE_TOLERANCE, true, MAX_DEPTH )
 
 
 function makeline( point_1 :: Point2D, point_2 :: Point2D )::Line2D
@@ -98,7 +106,7 @@ function get_x_from_y( bc :: BudgetConstraint, y :: Real ) :: Real
             l = BudgetConstraints.makeline(rb1,rb2)
             if l.a ≈ VERTICAL
                 # any point will do
-                return y
+                return bc[i-1].x
             else
                 d = y-bc[i-1].y
                 return bc[i-1].x + l.b*d
@@ -160,19 +168,23 @@ end
 
 # approximate equality for points and lines
 import Base.≈
-
+#=
 function ≈(left :: Point2D, right::Point2D )::Bool
    # (left.x ≈ right.x) && ( left.y ≈ right.y )
    # FIXME copied from C# version; can't remeber why I did this
    tentol = TOLERANCE
    ((abs(left.x ≈ right.x)<tentol) && (abs( left.y ≈ right.y ) < tentol))
 end
+=#
 
-function ≈(left :: Line2D, right::Line2D )::Bool
-   # return (left.a ≈ right.a) && ( left.b ≈ right.b )
-   #  FIXME this uses the global tolerance even
-   # if the user overrides it in settings
-   return ((( abs(left.a-right.a)) <= TOLERANCE ) && (( abs(left.b-right.b)) <= TOLERANCE ));
+"""
+Two lines are approximately equal if both their intercepts and slopes
+are within `atol` of each other. Note `≈` is an alias for `isapprox`, so
+`l1 ≈ l2` uses the default `LINE_TOLERANCE`; internally we call
+`isapprox( l1, l2; atol=settings.line_tolerance )` so user settings are respected.
+"""
+function Base.isapprox(left :: Line2D, right::Line2D; atol :: Real = LINE_TOLERANCE )::Bool
+   return (abs(left.a-right.a) <= atol) && (abs(left.b-right.b) <= atol)
 end
 
 
@@ -198,16 +210,17 @@ end
 
 """
 Attempt to remove near duplicate points and ensure all points ordered in ascending gross income.
+Adjacent segments are merged if their lines are equal to within `line_tolerance`.
 """
-function censor( ps :: PointsSet, round :: Bool=true ) :: BudgetConstraint
+function censor( ps :: PointsSet, round :: Bool=true, line_tolerance :: Real=LINE_TOLERANCE ) :: BudgetConstraint
     bc = toarray( ps )
     sort!( bc )
     nbc = size( bc )[1]
-    first = bc[1]
-    last = bc[nbc]
     if( nbc < 3 )
         return bc
     end
+    first = bc[1]
+    last = bc[nbc]
     i = 2
     while i < (nbc - 1)
         p1 = bc[i-1]
@@ -215,7 +228,7 @@ function censor( ps :: PointsSet, round :: Bool=true ) :: BudgetConstraint
         p3 = bc[i+1]
         l1 = makeline( p1, p2 )
         l2 = makeline( p2, p3 )
-        if l1 ≈ l2
+        if isapprox( l1, l2; atol=line_tolerance )
             deleteat!( bc, i )
             nbc = size( bc )[1]
         else
@@ -256,7 +269,7 @@ function generate!(
     line1 = makeline( p1, p2 )
     line2 = makeline( p3, p4 )
 
-    if line1 ≈ line2
+    if isapprox( line1, line2; atol=settings.line_tolerance )
         push!( bc, p1 )
         lbc = length(bc)
         push!( bc, p4 )
@@ -290,7 +303,7 @@ function makebc( data :: Dict, getnet::Function, settings :: BCSettings = DEFAUL
     ps = PointsSet()
     depth = 0
     depth = generate!( ps, data, getnet, depth, settings.mingross, settings.maxgross, settings )
-    bc = censor( ps, settings.round_output )
+    bc = censor( ps, settings.round_output, settings.line_tolerance )
     bc;
 end
 

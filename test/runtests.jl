@@ -108,3 +108,32 @@ end
 
 
 end
+
+@testset "line_tolerance setting is respected" begin
+    l1 = BudgetConstraints.Line2D( 10.0, 0.5 )
+    l2 = BudgetConstraints.Line2D( 10.05, 0.5 )
+    @test !( l1 ≈ l2 ) # default LINE_TOLERANCE
+    @test isapprox( l1, l2; atol=0.1 )
+    @test !isapprox( l1, l2; atol=0.01 )
+
+    # censor: 2nd point is slightly off the 45 degree line, so the lines either
+    # side of it differ by 0.004 in slope and 0.04 in intercept.
+    # (4 points, not 3, since censor's loop currently skips the last interior point.)
+    ps = Set([Point2D(0.0,0.0), Point2D(10.0,10.02), Point2D(20.0,20.0), Point2D(30.0,30.0)])
+    @test size( censor( ps, false ))[1] == 4
+    @test size( censor( ps, false, 0.1 ))[1] == 3
+
+    # makebc: default settings should match passing the default tolerances explicitly
+    data = Dict( :person=>Person(), :params=>MiniParams() )
+    bcdef = makebc( data, test_getnet )
+    bcexp = makebc( data, test_getnet, BCSettings(
+        tolerance=BudgetConstraints.TOLERANCE,
+        line_tolerance=BudgetConstraints.LINE_TOLERANCE ))
+    @test bcdef == bcexp
+    @test DEFAULT_SETTINGS == BCSettings()
+    # much looser tolerances should never give more points
+    bcloose = makebc( data, test_getnet, BCSettings( line_tolerance=0.01 ))
+    @test size( bcloose )[1] <= size( bcdef )[1]
+    bcloose = makebc( data, test_getnet, BCSettings( tolerance=0.01 ))
+    @test size( bcloose )[1] <= size( bcdef )[1]
+end
